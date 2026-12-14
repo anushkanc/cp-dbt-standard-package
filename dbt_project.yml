@@ -49,14 +49,17 @@ models:
 # tagging and grant reconciliation there.
 #
 # Grant hooks (certified / cross-domain) also skip when they cannot safely CALL:
-#   - ephemeral target DBs (_PR_* / *_PD) — CI previews, not real DEV/PROD
+#   - ephemeral target DBs (_PR_* / _INT_* / *_PD) — CI previews, not real DEV/PROD
+#     (_INT_* = INTERMEDIATE_MODE; GRANT_*_BY_DOMAIN rejects those names — DPB-3284)
 #   - role must contain DEPLOY or ELT (CI + Airflow); analysts excluded
 #   - this-run relevance (DPB-2838): at least one successful certified _CON
 #     model (certified hook) or CROSS_DOMAIN model (cross-domain hook)
-# Tagging stays on the lighter guard so PR/PD still retag.
+# Tagging stays on the lighter guard so PR/PD/INT still retag.
 # Macros repeat these checks (with SKIPPED logs) if called without yaml gates.
+# Do NOT normalize _INT_* → real {DOMAIN}_{LAYER} for grants: that would
+# grant/decertify against prod domains from a PR probe.
 on-run-end:
   - "{% if flags.WHICH in ['run','build','seed','snapshot','clone'] and 'SBX' not in target.database | upper and '_LAB_' not in target.database | upper %}{{ cp_dbt_standard_package.tag_models_from_results() }}{% endif %}"
-  - "{% if flags.WHICH in ['run','build','seed','snapshot','clone'] and 'SBX' not in target.database | upper and '_LAB_' not in target.database | upper and '_PR_' not in target.database | upper and not (target.database | upper).endswith('_PD') and ('DEPLOY' in target.role | upper or 'ELT' in target.role | upper) and cp_dbt_standard_package.get_certified_consumption_objects() | length > 0 %}{{ cp_dbt_standard_package.call_certified_read_proc() }}{% endif %}"
-  - "{% if flags.WHICH in ['run','build','seed','snapshot','clone'] and 'SBX' not in target.database | upper and '_LAB_' not in target.database | upper and '_PR_' not in target.database | upper and not (target.database | upper).endswith('_PD') and ('DEPLOY' in target.role | upper or 'ELT' in target.role | upper) and cp_dbt_standard_package.get_cross_domain_objects_this_run() | length > 0 %}{{ cp_dbt_standard_package.call_cross_domain_read_proc() }}{% endif %}"
+  - "{% if flags.WHICH in ['run','build','seed','snapshot','clone'] and 'SBX' not in target.database | upper and '_LAB_' not in target.database | upper and '_PR_' not in target.database | upper and '_INT_' not in target.database | upper and not (target.database | upper).endswith('_PD') and ('DEPLOY' in target.role | upper or 'ELT' in target.role | upper) and cp_dbt_standard_package.get_certified_consumption_objects() | length > 0 %}{{ cp_dbt_standard_package.call_certified_read_proc() }}{% endif %}"
+  - "{% if flags.WHICH in ['run','build','seed','snapshot','clone'] and 'SBX' not in target.database | upper and '_LAB_' not in target.database | upper and '_PR_' not in target.database | upper and '_INT_' not in target.database | upper and not (target.database | upper).endswith('_PD') and ('DEPLOY' in target.role | upper or 'ELT' in target.role | upper) and cp_dbt_standard_package.get_cross_domain_objects_this_run() | length > 0 %}{{ cp_dbt_standard_package.call_cross_domain_read_proc() }}{% endif %}"
 

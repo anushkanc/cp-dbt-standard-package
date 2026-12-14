@@ -453,8 +453,9 @@
    else log-only). Airflow has no GitHub event, so ELT never CALLed and
    morning rebuilds left CERTIFIED_READ broken until the hourly task.
    Snowflake DEV and PROD both use real {DOMAIN}_CUR / {DOMAIN}_CON
-   (DPI AGENTS.md). Only CI _PR_* / *_PD are ephemeral — skip those,
-   otherwise CALL. No dry-run path.
+   (DPI AGENTS.md). CI _PR_* / _INT_* / *_PD are ephemeral — skip those,
+   otherwise CALL. No dry-run path. Do not normalize _INT_* to real
+   domain DBs for grants (would touch prod from INTERMEDIATE_MODE).
 
    Primary gates live in dbt_project.yml; guards below cover projects
    that wire this macro without those yaml checks.
@@ -495,10 +496,10 @@
         {% endif %}
 
         {% set db_upper = target.database | upper %}
-        {% if '_PR_' in db_upper or db_upper.endswith('_PD') %}
+        {% if '_PR_' in db_upper or '_INT_' in db_upper or db_upper.endswith('_PD') %}
             {{ log(
                 "[certified_read_grants] SKIPPED | ephemeral db '" ~ target.database
-                ~ "' — no grants from PR/PD",
+                ~ "' — no grants from PR/INT/PD",
                 info=true
             ) }}
             {{ return('') }}
@@ -555,10 +556,13 @@
                         {# Normalize ephemeral env suffixes back to prod DB.
                            Split from the LEFT — db.split('_PR_')[0] yields ''
                            for names like _PR_67_FIN_CON (they start with _PR_).
-                             _PR_{N}_{DOMAIN}_{LAYER} -> parts[3:] = DOMAIN_LAYER
-                             {DOMAIN}_{LAYER}_PD      -> strip trailing _PD
-                             {DOMAIN}_{LAYER}         -> unchanged #}
-                        {% if db.startswith('_PR_') %}
+                             _PR_{N}_{DOMAIN}_{LAYER}  -> parts[3:] = DOMAIN_LAYER
+                             _INT_{N}_{DOMAIN}_{LAYER} -> parts[3:] = DOMAIN_LAYER
+                             {DOMAIN}_{LAYER}_PD       -> strip trailing _PD
+                             {DOMAIN}_{LAYER}          -> unchanged
+                           INT rows are still omitted from CALL via the
+                           ephemeral target-db gate above (DPB-3284). #}
+                        {% if db.startswith('_PR_') or db.startswith('_INT_') %}
                             {% set parts = db.split('_') %}
                             {% set db = parts[3:] | join('_') %}
                         {% elif db.endswith('_PD') %}
@@ -712,7 +716,7 @@
    GRANT_CROSS_DOMAIN_READ_ACCESS_BY_DOMAIN once per domain.
 
    Keep in lockstep with the certified macro (DPSA-620: no GITHUB_EVENT
-   dry-run; skip _PR_* / *_PD; otherwise CALL on real DEV/PROD DBs).
+   dry-run; skip _PR_* / _INT_* / *_PD; otherwise CALL on real DEV/PROD DBs).
    ============================================================ #}
 {% macro call_cross_domain_read_proc() %}
     {% if execute %}
@@ -747,10 +751,10 @@
         {% endif %}
 
         {% set db_upper = target.database | upper %}
-        {% if '_PR_' in db_upper or db_upper.endswith('_PD') %}
+        {% if '_PR_' in db_upper or '_INT_' in db_upper or db_upper.endswith('_PD') %}
             {{ log(
                 "[cross_domain_grants] SKIPPED | ephemeral db '" ~ target.database
-                ~ "' — no grants from PR/PD",
+                ~ "' — no grants from PR/INT/PD",
                 info=true
             ) }}
             {{ return('') }}
@@ -804,10 +808,13 @@
                         {# Normalize ephemeral env suffixes back to prod DB.
                            Split from the LEFT — db.split('_PR_')[0] yields ''
                            for names like _PR_67_FIN_CON (they start with _PR_).
-                             _PR_{N}_{DOMAIN}_{LAYER} -> parts[3:] = DOMAIN_LAYER
-                             {DOMAIN}_{LAYER}_PD      -> strip trailing _PD
-                             {DOMAIN}_{LAYER}         -> unchanged #}
-                        {% if db.startswith('_PR_') %}
+                             _PR_{N}_{DOMAIN}_{LAYER}  -> parts[3:] = DOMAIN_LAYER
+                             _INT_{N}_{DOMAIN}_{LAYER} -> parts[3:] = DOMAIN_LAYER
+                             {DOMAIN}_{LAYER}_PD       -> strip trailing _PD
+                             {DOMAIN}_{LAYER}          -> unchanged
+                           INT rows are still omitted from CALL via the
+                           ephemeral target-db gate above (DPB-3284). #}
+                        {% if db.startswith('_PR_') or db.startswith('_INT_') %}
                             {% set parts = db.split('_') %}
                             {% set db = parts[3:] | join('_') %}
                         {% elif db.endswith('_PD') %}
